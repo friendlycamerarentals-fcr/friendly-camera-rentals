@@ -13,6 +13,7 @@ import {
 } from "@/lib/rentalDuration";
 import {
   ACTIVE_RENTAL_REQUEST_FILTER,
+  RENTAL_REQUEST_COLUMNS,
   RENTAL_REQUEST_ITEM_COLUMNS,
 } from "@/lib/rentalDbColumns";
 import { getActiveRentalRequests } from "@/lib/rentalRequestQueries";
@@ -109,6 +110,9 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  const correlationId =
+    request.headers?.get("x-correlation-id") || createId();
+
   try {
     await rewardService.expireRewards();
     const body = await request.json();
@@ -312,7 +316,15 @@ export async function POST(request) {
       { status: 201 },
     );
   } catch (error) {
-    console.error("[RENTAL_REQUESTS_POST]", error);
+    console.error("[RENTAL_REQUESTS_POST]", {
+      correlationId,
+      stage: "create_rental_request",
+      message: error?.message || String(error),
+      code: error?.code,
+      detail: error?.detail,
+      hint: error?.hint,
+      stack: error?.stack,
+    });
     return NextResponse.json(
       { success: false, message: "Failed to create rental request" },
       { status: error.status || 500 },
