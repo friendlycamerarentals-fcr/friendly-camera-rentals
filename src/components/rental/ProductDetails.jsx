@@ -117,7 +117,7 @@ export default function ProductDetails({ product }) {
       <div className="mx-auto max-w-7xl">
         <div className="grid gap-5 lg:grid-cols-[55%_45%] lg:items-start">
           {/* ── LEFT ── */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto lg:overscroll-contain">
             {/* Gallery */}
             <div className="flex gap-2">
               {/* Vertical Thumbnails */}
@@ -307,8 +307,8 @@ export default function ProductDetails({ product }) {
             )}
           </div>
 
-          {/* ── RIGHT — sticky ── */}
-          <div className="lg:sticky lg:top-20">
+          {/* ── RIGHT — normal document flow ── */}
+          <div>
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
