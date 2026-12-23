@@ -364,6 +364,36 @@ export default function RentalsPage() {
     }
   };
 
+  const handlePickupTimeSave = async (id, payload) => {
+    try {
+      setActionLoadingId(id);
+      const response = await fetch(`/api/rental-requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pickupTimeUpdate: payload }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Failed to update pickup time");
+      }
+
+      setBookings((prev) =>
+        prev.map((booking) =>
+          booking.id === id ? { ...booking, ...result.data } : booking,
+        ),
+      );
+      if (selectedBooking?.id === id) {
+        setSelectedBooking((prev) => ({ ...prev, ...result.data }));
+      }
+      return true;
+    } catch (error) {
+      toast.error(error.message || "Failed to update pickup time");
+      return false;
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const handleRentalItemMutation = async (id, operation, payload) => {
     try {
       setActionLoadingId(id);
@@ -492,6 +522,7 @@ export default function RentalsPage() {
         onAddExtraCharge={handleAddExtraCharge}
         onEditRentalProduct={handleEditRentalProduct}
         onAddRentalProduct={handleAddRentalProduct}
+        onPickupTimeSave={handlePickupTimeSave}
         actionLoading={Boolean(actionLoadingId)}
       />
 

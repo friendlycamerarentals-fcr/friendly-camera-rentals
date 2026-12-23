@@ -36,6 +36,7 @@ import {
   MAX_RENTAL_ITEM_PRICE,
   validateAgreedRentalPrice,
 } from "@/lib/rentalItems";
+import { validateRentalPickupTime } from "@/lib/rentalPickupTime";
 
 const inputCls =
   "w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2.5 text-sm text-white outline-none focus:border-[#F5A623] transition";
@@ -54,6 +55,7 @@ export default function RentalDetailsModal({
   onAddExtraCharge,
   onEditRentalProduct,
   onAddRentalProduct,
+  onPickupTimeSave,
   actionLoading,
 }) {
   const [paymentEdit, setPaymentEdit] = useState(null);
@@ -79,6 +81,10 @@ export default function RentalDetailsModal({
   const [rentalItemForm, setRentalItemForm] = useState(null);
   const [rentalItemErrors, setRentalItemErrors] = useState({});
   const [rentalItemSubmitting, setRentalItemSubmitting] = useState(false);
+  const [pickupTimeEditing, setPickupTimeEditing] = useState(false);
+  const [pickupTimeValue, setPickupTimeValue] = useState("");
+  const [pickupTimeError, setPickupTimeError] = useState("");
+  const [pickupTimeSubmitting, setPickupTimeSubmitting] = useState(false);
   const paymentSubmitLock = useRef(false);
   const paymentSubmissionKey = useRef(null);
   const paymentDeleteLock = useRef(false);
@@ -86,6 +92,7 @@ export default function RentalDetailsModal({
   const paymentDeleteTriggerRef = useRef(null);
   const rentalItemSubmitLock = useRef(false);
   const rentalItemSubmissionKey = useRef(null);
+  const pickupTimeSubmitLock = useRef(false);
   const [confirmSubmitting, setConfirmSubmitting] = useState(false);
   const availableStatusTransitions =
     RENTAL_STATUS_TRANSITIONS[booking?.status] || [];
@@ -185,6 +192,9 @@ export default function RentalDetailsModal({
       Math.max(totalVerifiedPayments - finalRent, 0),
   );
   const canConfirm = booking.status === "Pending";
+  const pickupTimeLocked = RENTAL_STATUSES_WITHOUT_EXTRA_CHARGES.includes(
+    booking.status,
+  );
 
   const handleWhatsApp = () => {
     if (onWhatsApp) {
@@ -195,10 +205,13 @@ export default function RentalDetailsModal({
   };
   const handleCall = () => window.open(`tel:${booking.phone}`);
   const closeModal = () => {
-    if (paymentDeleteLock.current) return;
+    if (paymentDeleteLock.current || pickupTimeSubmitLock.current) return;
     setExtraChargeForm({ extraHours: "", extraAmount: "", note: "" });
     setExtraChargeFormOpen(false);
     setRentalItemForm(null);
+    setPickupTimeEditing(false);
+    setPickupTimeValue("");
+    setPickupTimeError("");
     rentalItemSubmissionKey.current = null;
     setPaymentToDelete(null);
     onClose();
@@ -272,6 +285,52 @@ export default function RentalDetailsModal({
     if (!onDelete) return;
     await onDelete(booking.id);
     closeModal();
+  };
+
+  const startPickupTimeEdit = () => {
+    if (pickupTimeLocked || pickupTimeSubmitting) return;
+    setPickupTimeValue(booking.pickupTime || "");
+    setPickupTimeError("");
+    setPickupTimeEditing(true);
+  };
+
+  const cancelPickupTimeEdit = () => {
+    if (pickupTimeSubmitting) return;
+    setPickupTimeValue(booking.pickupTime || "");
+    setPickupTimeError("");
+    setPickupTimeEditing(false);
+  };
+
+  const savePickupTime = async () => {
+    if (
+      !onPickupTimeSave ||
+      pickupTimeSubmitLock.current ||
+      pickupTimeSubmitting
+    ) {
+      return;
+    }
+
+    const validation = validateRentalPickupTime(pickupTimeValue);
+    if (!validation.ok) {
+      setPickupTimeError(validation.message);
+      return;
+    }
+
+    pickupTimeSubmitLock.current = true;
+    setPickupTimeSubmitting(true);
+    setPickupTimeError("");
+    try {
+      const success = await onPickupTimeSave(booking.id, {
+        pickupTime: validation.value,
+      });
+      if (success) {
+        setPickupTimeEditing(false);
+        toast.success("Pickup time updated successfully.");
+      }
+    } finally {
+      pickupTimeSubmitLock.current = false;
+      setPickupTimeSubmitting(false);
+    }
   };
 
   const handleSave = async () => {
@@ -733,7 +792,73 @@ export default function RentalDetailsModal({
                   <div className="flex flex-wrap gap-x-2">
                     <dt className="text-zinc-500">Pickup Time:</dt>
                     <dd className="text-zinc-200">
-                      {booking.pickupTime || "—"}
+                      {pickupTimeEditing ? (
+                        <div className="mt-1 min-w-64">
+                          <input
+                            type="time"
+                            step="60"
+                            value={pickupTimeValue}
+                            onChange={(event) => {
+                              setPickupTimeValue(event.target.value);
+                              setPickupTimeError("");
+                            }}
+                            disabled={pickupTimeSubmitting}
+                            aria-invalid={Boolean(pickupTimeError)}
+                            aria-describedby={
+                              pickupTimeError
+                                ? "pickup-time-error"
+                                : undefined
+                            }
+                            className={`${inputCls} max-w-64`}
+                          />
+                          {pickupTimeError && (
+                            <p
+                              id="pickup-time-error"
+                              className="mt-1 text-xs text-red-400"
+                            >
+                              {pickupTimeError}
+                            </p>
+                          )}
+                          <div className="mt-2 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={savePickupTime}
+                              disabled={pickupTimeSubmitting}
+                              className="flex items-center gap-1 rounded-lg bg-[#F5A623] px-2.5 py-1.5 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {pickupTimeSubmitting ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <Save size={13} />
+                              )}
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelPickupTimeEdit}
+                              disabled={pickupTimeSubmitting}
+                              className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-zinc-300 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-2">
+                          {booking.pickupTime || "—"}
+                          {!pickupTimeLocked && (
+                            <button
+                              type="button"
+                              onClick={startPickupTimeEdit}
+                              aria-label="Edit pickup time"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#F5A623]/30 px-2 py-1 text-xs text-[#F5A623] transition hover:bg-[#F5A623]/10"
+                            >
+                              <Pencil size={12} />
+                              Edit
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </dd>
                   </div>
                   <div className="flex flex-wrap gap-x-2">

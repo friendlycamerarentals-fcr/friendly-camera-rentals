@@ -43,6 +43,7 @@ import {
   parsePricingKey,
   toPaise,
 } from "@/lib/rentalDuration";
+import { validateRentalPickupTime } from "@/lib/rentalPickupTime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -95,6 +96,7 @@ export async function PATCH(request, { params }) {
     const hasPaymentRecord = Boolean(body.payment);
     const hasPaymentStatusUpdate = typeof body.paymentStatus === "string";
     const hasDurationUpdate = hasField("durationUpdate");
+    const hasPickupTimeUpdate = hasField("pickupTimeUpdate");
     const hasRentalItemUpdate = hasField("rentalItemUpdate");
     const hasRentalItemAddition = hasField("addRentalItem");
     const hasRentalItemMutation =
@@ -146,8 +148,28 @@ export async function PATCH(request, { params }) {
     }
 
     if (
+      hasPickupTimeUpdate &&
+      (hasPaymentOperation ||
+        hasDurationUpdate ||
+        hasRentalItemMutation ||
+        hasField("status"))
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Update pickup time separately from status, payment, duration, or rental product details.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (
       hasRentalItemMutation &&
-      (hasPaymentOperation || hasDurationUpdate || hasField("status"))
+      (hasPaymentOperation ||
+        hasDurationUpdate ||
+        hasPickupTimeUpdate ||
+        hasField("status"))
     ) {
       return NextResponse.json(
         {
@@ -171,6 +193,29 @@ export async function PATCH(request, { params }) {
     ) {
       return NextResponse.json(
         { success: false, message: "A valid rental duration is required." },
+        { status: 400 },
+      );
+    }
+
+    if (
+      hasPickupTimeUpdate &&
+      (!body.pickupTimeUpdate ||
+        typeof body.pickupTimeUpdate !== "object" ||
+        Array.isArray(body.pickupTimeUpdate) ||
+        typeof body.pickupTimeUpdate.pickupTime !== "string")
+    ) {
+      return NextResponse.json(
+        { success: false, message: "A valid pickup time is required." },
+        { status: 400 },
+      );
+    }
+
+    const pickupTimeValidation = hasPickupTimeUpdate
+      ? validateRentalPickupTime(body.pickupTimeUpdate.pickupTime)
+      : null;
+    if (pickupTimeValidation && !pickupTimeValidation.ok) {
+      return NextResponse.json(
+        { success: false, message: pickupTimeValidation.message },
         { status: 400 },
       );
     }
@@ -234,6 +279,30 @@ export async function PATCH(request, { params }) {
           { status: 409 },
         );
       }
+
+    }
+
+    if (hasPickupTimeUpdate) {
+      const currentRentalRows = await query(
+        `SELECT "status" FROM "RentalRequest"
+         WHERE "id" = $1 AND ${ACTIVE_RENTAL_REQUEST_FILTER}
+         LIMIT 1`,
+        [id],
+      );
+      if (
+        RENTAL_STATUSES_WITHOUT_EXTRA_CHARGES.includes(
+          currentRentalRows[0]?.status,
+        )
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Pickup time cannot be changed for this rental status.",
+          },
+          { status: 409 },
+        );
+      }
     }
 
     await rewardService.expireRewards();
@@ -278,6 +347,7 @@ export async function PATCH(request, { params }) {
       !hasPaymentUpdate &&
       !hasPaymentRecord &&
       !hasDurationUpdate &&
+      !hasPickupTimeUpdate &&
       !hasRentalItemMutation
     ) {
       return NextResponse.json(
@@ -337,6 +407,17 @@ export async function PATCH(request, { params }) {
       ) {
         const error = new Error(
           "Rental duration cannot be changed for this rental status.",
+        );
+        error.status = 409;
+        throw error;
+      }
+
+      if (
+        hasPickupTimeUpdate &&
+        RENTAL_STATUSES_WITHOUT_EXTRA_CHARGES.includes(existing.status)
+      ) {
+        const error = new Error(
+          "Pickup time cannot be changed for this rental status.",
         );
         error.status = 409;
         throw error;
@@ -805,6 +886,10 @@ export async function PATCH(request, { params }) {
             pushUpdate("rewardDiscount", rewardDiscount);
           }
         }
+      }
+
+      if (hasPickupTimeUpdate) {
+        pushUpdate("pickupTime", pickupTimeValidation.value);
       }
 
       if (hasPaymentUpdate) {
